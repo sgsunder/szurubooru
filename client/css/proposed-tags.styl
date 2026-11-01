@@ -1,0 +1,43 @@
+@import colors
+
+div.proposed-tags
+    margin-top: 0.5em
+
+    &.empty
+        display: none
+
+    .header
+        margin: 0 0 0.2em 0
+        font-size: 90%
+        color: $inactive-link-color
+
+    ul
+        list-style-type: none
+        margin: 0
+        padding: 0
+        li
+            margin: 0
+            font-size: 90%
+            line-height: 1.3
+            white-space: nowrap
+            overflow: hidden
+            text-overflow: ellipsis
+            a, span
+                display: inline-block
+                vertical-align: bottom
+            .remove-tag
+                margin-right: 0.4em
+                color: $inactive-link-color
+            .add-tag
+                max-width: 12em
+                overflow: hidden
+                text-overflow: ellipsis
+                &.new-tag
+                    font-style: italic
+            .tag-usages
+                margin-left: 0.5em
+                color: $inactive-link-color
+
+.darktheme div.proposed-tags
+    .header, .tag-usages, .remove-tag
+        color: $inactive-link-color-darktheme

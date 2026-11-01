@@ -188,6 +188,43 @@ def update_post(ctx: rest.Context, params: Dict[str, str]) -> rest.Response:
     return _serialize_post(ctx, post)
 
 
+@rest.routes.put("/post/(?P<post_id>[^/]+)/proposed-tags/?")
+def set_post_proposed_tags(
+    ctx: rest.Context, params: Dict[str, str]
+) -> rest.Response:
+    # no version check or bump: automated tools must not cause edit
+    # conflicts for users who have the post open
+    auth.verify_privilege(ctx.user, "posts:edit:proposed_tags")
+    post = _get_post(params)
+    posts.set_post_proposed_tags(post, ctx.get_param_as_string_list("tags"))
+    ctx.session.commit()
+    return _serialize_post(ctx, post)
+
+
+@rest.routes.post("/post/(?P<post_id>[^/]+)/proposed-tags/?")
+def add_post_proposed_tags(
+    ctx: rest.Context, params: Dict[str, str]
+) -> rest.Response:
+    auth.verify_privilege(ctx.user, "posts:edit:proposed_tags")
+    post = _get_post(params)
+    posts.add_post_proposed_tags(post, ctx.get_param_as_string_list("tags"))
+    ctx.session.commit()
+    return _serialize_post(ctx, post)
+
+
+@rest.routes.delete("/post/(?P<post_id>[^/]+)/proposed-tags/?")
+def remove_post_proposed_tags(
+    ctx: rest.Context, params: Dict[str, str]
+) -> rest.Response:
+    auth.verify_privilege(ctx.user, "posts:edit:proposed_tags")
+    post = _get_post(params)
+    posts.remove_post_proposed_tags(
+        post, ctx.get_param_as_string_list("tags")
+    )
+    ctx.session.commit()
+    return _serialize_post(ctx, post)
+
+
 @rest.routes.delete("/post/(?P<post_id>[^/]+)/?")
 def delete_post(ctx: rest.Context, params: Dict[str, str]) -> rest.Response:
     auth.verify_privilege(ctx.user, "posts:delete")

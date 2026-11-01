@@ -188,6 +188,35 @@ class PostTag(Base):
         self.tag_id = tag_id
 
 
+class PostProposedTag(Base):
+    """
+    A tag suggested for a post, typically by an automated tool. Stored by
+    name because the tag does not have to exist.
+    """
+
+    __tablename__ = "post_proposed_tag"
+
+    post_id = sa.Column(
+        "post_id",
+        sa.Integer,
+        sa.ForeignKey("post.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+    name = sa.Column("name", sa.Unicode(128), primary_key=True)
+    order = sa.Column("ord", sa.Integer, nullable=False)
+
+    post = sa.orm.relationship("Post", back_populates="proposed_tag_rows")
+
+
+sa.Index(
+    "uq_post_proposed_tag_post_id_name",
+    PostProposedTag.post_id,
+    sa.func.lower(PostProposedTag.name),
+    unique=True,
+)
+
+
 class PostVideoFingerprint(Base):
     __tablename__ = "post_video_fingerprint"
 
@@ -320,6 +349,12 @@ class Post(Base):
     notes = sa.orm.relationship(
         "PostNote", cascade="all, delete-orphan", lazy="joined", back_populates="post"
     )
+    proposed_tag_rows = sa.orm.relationship(
+        "PostProposedTag",
+        cascade="all, delete-orphan",
+        order_by="(PostProposedTag.order, PostProposedTag.name)",
+        back_populates="post",
+    )
     comments = sa.orm.relationship(
         "Comment", cascade="all, delete-orphan", back_populates="post"
     )
@@ -365,6 +400,10 @@ class Post(Base):
     @flags.setter
     def flags(self, data: List[str]) -> None:
         self.flags_string = ",".join([x for x in data if x])
+
+    @property
+    def proposed_tags(self) -> List[str]:
+        return [row.name for row in self.proposed_tag_rows]
 
     score = sa.orm.column_property(
         sa.sql.expression.select(

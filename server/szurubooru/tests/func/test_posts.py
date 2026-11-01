@@ -258,6 +258,7 @@ def test_serialize_post(
                     "usages": 1,
                 },
             ],
+            "proposedTags": [],
             "relations": [],
             "notes": [],
             "pools": [
@@ -985,6 +986,37 @@ def test_merge_posts_concatenates_sources(post_factory, config_injector):
     posts.merge_posts(source_post, target_post, False)
     db.session.flush()
     assert posts.get_post_by_id(target_post.post_id).source == "a\nb\nc"
+
+
+def test_merge_posts_combines_proposed_tags(post_factory, config_injector):
+    config_injector({"tag_name_regex": r"^\S+$"})
+    source_post = post_factory()
+    target_post = post_factory()
+    db.session.add_all([source_post, target_post])
+    db.session.flush()
+    posts.set_post_proposed_tags(source_post, ["B", "c"])
+    posts.set_post_proposed_tags(target_post, ["a", "b"])
+    posts.merge_posts(source_post, target_post, False)
+    db.session.flush()
+    post = posts.get_post_by_id(target_post.post_id)
+    assert post.proposed_tags == ["a", "b", "c"]
+
+
+def test_merge_posts_drops_proposals_that_become_tags(
+    post_factory, tag_factory, config_injector
+):
+    config_injector({"tag_name_regex": r"^\S+$"})
+    source_post = post_factory()
+    target_post = post_factory()
+    source_post.tags = [tag_factory(names=["a"])]
+    db.session.add_all([source_post, target_post])
+    db.session.commit()
+    posts.set_post_proposed_tags(target_post, ["a", "b"])
+    db.session.commit()
+    assert target_post.tags == []
+    posts.merge_posts(source_post, target_post, False)
+    db.session.flush()
+    assert target_post.proposed_tags == ["b"]
 
 
 def test_merge_posts_moves_tags(post_factory, tag_factory, config_injector):

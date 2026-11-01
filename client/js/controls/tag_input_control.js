@@ -15,6 +15,7 @@ const SOURCE_IMPLICATION = "implication";
 const SOURCE_USER_INPUT = "user-input";
 const SOURCE_SUGGESTION = "suggestions";
 const SOURCE_CLIPBOARD = "clipboard";
+const SOURCE_PROPOSAL = "proposal";
 
 const template = views.getTemplate("tag-input");
 
@@ -79,7 +80,7 @@ class SuggestionList {
 }
 
 class TagInputControl extends events.EventTarget {
-    constructor(hostNode, tagList) {
+    constructor(hostNode, tagList, proposedTags, canDismissProposals) {
         super();
         this.tags = tagList;
         this._hostNode = hostNode;
@@ -92,6 +93,10 @@ class TagInputControl extends events.EventTarget {
         this._tagInputNode = editAreaNode.querySelector("input");
         this._suggestionsNode = editAreaNode.querySelector(".tag-suggestions");
         this._tagListNode = editAreaNode.querySelector("ul.compact-tags");
+        this._proposedTags = proposedTags || [];
+        this._canDismissProposals = canDismissProposals;
+        this._proposalsNode = editAreaNode.querySelector(".proposed-tags");
+        this._proposalsListNode = this._proposalsNode.querySelector("ul");
 
         this._autoCompleteControl = new TagAutoCompleteControl(
             this._tagInputNode,
@@ -148,6 +153,8 @@ class TagInputControl extends events.EventTarget {
             const listItemNode = this._createListItemNode(tag);
             this._tagListNode.appendChild(listItemNode);
         }
+
+        this._renderProposedTags();
     }
 
     addTagByText(text, source) {
@@ -218,6 +225,7 @@ class TagInputControl extends events.EventTarget {
                     })
                 );
                 this.dispatchEvent(new CustomEvent("change"));
+                this._renderProposedTags();
                 return Promise.resolve();
             });
     }
@@ -237,6 +245,7 @@ class TagInputControl extends events.EventTarget {
             })
         );
         this.dispatchEvent(new CustomEvent("change"));
+        this._renderProposedTags();
     }
 
     _evtInputPaste(e) {
@@ -445,6 +454,68 @@ class TagInputControl extends events.EventTarget {
             listItemNode.appendChild(addLinkNode);
             listNode.appendChild(listItemNode);
         }
+    }
+
+    setProposedTags(proposedTags) {
+        this._proposedTags = proposedTags;
+        this._renderProposedTags();
+    }
+
+    removeProposedTag(tag) {
+        this._proposedTags = this._proposedTags.filter((t) => t !== tag);
+        this._renderProposedTags();
+    }
+
+    _renderProposedTags() {
+        const listNode = this._proposalsListNode;
+        while (listNode.firstChild) {
+            listNode.removeChild(listNode.firstChild);
+        }
+        for (let tag of this._proposedTags) {
+            if (tag.names.some((name) => this.tags.isTaggedWith(name))) {
+                continue;
+            }
+
+            const addLinkNode = document.createElement("a");
+            addLinkNode.textContent = tag.names[0];
+            addLinkNode.classList.add("add-tag");
+            addLinkNode.classList.add(
+                tag.category
+                    ? misc.makeCssName(tag.category, "tag")
+                    : "new-tag"
+            );
+            addLinkNode.setAttribute("href", "");
+            addLinkNode.addEventListener("click", (e) => {
+                e.preventDefault();
+                this.addTagByName(tag.names[0], SOURCE_PROPOSAL);
+            });
+
+            const usagesNode = document.createElement("span");
+            usagesNode.classList.add("tag-usages");
+            usagesNode.setAttribute("data-pseudo-content", tag.usages);
+
+            const listItemNode = document.createElement("li");
+            if (this._canDismissProposals) {
+                const removalLinkNode = document.createElement("a");
+                removalLinkNode.classList.add("remove-tag");
+                removalLinkNode.setAttribute("href", "");
+                removalLinkNode.setAttribute("title", "Dismiss");
+                removalLinkNode.setAttribute("data-pseudo-content", "×");
+                removalLinkNode.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    this.dispatchEvent(
+                        new CustomEvent("dismissProposal", {
+                            detail: { tag: tag },
+                        })
+                    );
+                });
+                listItemNode.appendChild(removalLinkNode);
+            }
+            listItemNode.appendChild(addLinkNode);
+            listItemNode.appendChild(usagesNode);
+            listNode.appendChild(listItemNode);
+        }
+        this._proposalsNode.classList.toggle("empty", !listNode.firstChild);
     }
 
     _closeSuggestionsPopup() {

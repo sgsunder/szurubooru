@@ -110,6 +110,10 @@ class Post extends events.EventTarget {
         return this._tags.map((tag) => tag.names[0]);
     }
 
+    get proposedTags() {
+        return this._proposedTags;
+    }
+
     get notes() {
         return this._notes;
     }
@@ -334,6 +338,19 @@ class Post extends events.EventTarget {
             );
     }
 
+    removeProposedTags(names) {
+        return api
+            .delete(uri.formatApiLink("post", this.id, "proposed-tags"), {
+                tags: names,
+            })
+            .then((response) => {
+                // update only the proposals, to keep any unsaved edits
+                this._proposedTags = [...response.proposedTags];
+                this._orig._proposedTags = [...response.proposedTags];
+                return Promise.resolve();
+            });
+    }
+
     feature() {
         return api
             .post(uri.formatApiLink("featured-post"), { id: this._id })
@@ -526,6 +543,7 @@ class Post extends events.EventTarget {
 
             _flags: [...(response.flags || [])],
             _relations: [...(response.relations || [])],
+            _proposedTags: [...(response.proposedTags || [])],
 
             _score: response.score,
             _commentCount: response.commentCount,

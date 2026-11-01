@@ -18,6 +18,7 @@ def inject_config(config_injector):
                 "tag_categories:edit:name": model.User.RANK_REGULAR,
                 "tag_categories:edit:color": model.User.RANK_REGULAR,
                 "tag_categories:edit:order": model.User.RANK_REGULAR,
+                "tag_categories:edit:weights": model.User.RANK_REGULAR,
                 "tag_categories:set_default": model.User.RANK_REGULAR,
             },
         }

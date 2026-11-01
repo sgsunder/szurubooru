@@ -45,6 +45,9 @@
         - [Removing post from favorites](#removing-post-from-favorites)
         - [Getting featured post](#getting-featured-post)
         - [Featuring post](#featuring-post)
+        - [Setting proposed tags](#setting-proposed-tags)
+        - [Adding proposed tags](#adding-proposed-tags)
+        - [Removing proposed tags](#removing-proposed-tags)
         - [Reverse image search](#reverse-image-search)
     - Pool categories
         - [Listing pool categories](#listing-pool-categories)
@@ -1196,6 +1199,96 @@ data.
 
     Features a post on the main page in web client.
 
+## Setting proposed tags
+- **Request**
+
+    `PUT /post/<id>/proposed-tags`
+
+- **Input**
+
+    ```json5
+    {
+        "tags": [<tag-name>, <tag-name>, ...]
+    }
+    ```
+
+- **Output**
+
+    A [post resource](#post).
+
+- **Errors**
+
+    - the post does not exist
+    - a tag name is invalid
+    - privileges are too low
+
+- **Description**
+
+    Replaces the tags proposed for a post. An empty list clears them. Meant for
+    automated tools such as source scrapers or image tagging models. Proposed
+    tags are only shown as suggestions in the post editor; they are not applied
+    to the post, and unknown names do not create tags. Names matching a tag the
+    post already has (including by alias) are silently ignored, and a proposal
+    is dropped once its tag is added to the post. This request neither
+    requires nor changes the post [version](#versioning).
+
+## Adding proposed tags
+- **Request**
+
+    `POST /post/<id>/proposed-tags`
+
+- **Input**
+
+    ```json5
+    {
+        "tags": [<tag-name>, <tag-name>, ...]
+    }
+    ```
+
+- **Output**
+
+    A [post resource](#post).
+
+- **Errors**
+
+    - the post does not exist
+    - a tag name is invalid
+    - privileges are too low
+
+- **Description**
+
+    Like [setting proposed tags](#setting-proposed-tags), but keeps the existing
+    proposals and appends the given ones, ignoring duplicates. Use it when
+    several tools propose tags for the same posts.
+
+## Removing proposed tags
+- **Request**
+
+    `DELETE /post/<id>/proposed-tags`
+
+- **Input**
+
+    ```json5
+    {
+        "tags": [<tag-name>, <tag-name>, ...]
+    }
+    ```
+
+- **Output**
+
+    A [post resource](#post).
+
+- **Errors**
+
+    - the post does not exist
+    - privileges are too low
+
+- **Description**
+
+    Removes the given tags from the [proposals](#setting-proposed-tags) for a
+    post. Any alias of a tag matches. Names that are not proposed are ignored.
+    Removals are not remembered, so the same tag can be proposed again.
+
 ## Reverse image search
 - **Request**
 
@@ -1756,6 +1849,36 @@ data.
 - **Description**
 
     Deletes existing comment.
+
+## Converting comment to inspiration
+- **Request**
+
+    `POST /comment/<id>/inspire`
+
+- **Input**
+
+    ```json5
+    {
+        "version": <version>
+    }
+    ```
+
+- **Output**
+
+    The updated [post resource](#post) of the comment's post.
+
+- **Errors**
+
+    - the version is outdated
+    - the comment does not exist
+    - the comment was not written by the authenticated user
+    - privileges are too low (requires the `posts:inspire` privilege)
+
+- **Description**
+
+    Converts the authenticated user's own comment to an inspiration of the
+    comment's post. The inspiration keeps the comment's creation time, the
+    comment is deleted, and the inspiration cooldown is not enforced.
 
 ## Rating comment
 - **Request**
@@ -2447,6 +2570,7 @@ One file together with its metadata posted to the site.
     "thumbnailUrl":       <thumbnail-url>,
     "flags":              <flags>,
     "tags":               <tags>,
+    "proposedTags":       <proposed-tags>,
     "relations":          <relations>,
     "notes":              <notes>,
     "user":               <user>,
@@ -2514,6 +2638,9 @@ One file together with its metadata posted to the site.
   array of plain strings.
 - `<tags>`: list of tags the post is tagged with, serialized as [micro
   tag resource](#micro-tag).
+- `<proposed-tags>`: list of tags [proposed](#setting-proposed-tags) for the
+  post, serialized as [micro tag resource](#micro-tag). Names that do not match
+  an existing tag have a `null` category and zero usages.
 - `<relations>`: a list of related posts, serialized as [micro post
   resources](#micro-post). Links to related posts are shown
   to the user by the web client.

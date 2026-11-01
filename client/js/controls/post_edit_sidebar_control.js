@@ -101,7 +101,9 @@ class PostEditSidebarControl extends events.EventTarget {
         if (this._tagInputNode) {
             this._tagControl = new TagInputControl(
                 this._tagInputNode,
-                post.tags
+                post.tags,
+                post.proposedTags,
+                api.hasPrivilege("posts:edit:proposedTags")
             );
         }
 
@@ -261,6 +263,15 @@ class PostEditSidebarControl extends events.EventTarget {
             this._syncExpanderTitles();
         });
 
+        this._tagControl.addEventListener("dismissProposal", (e) =>
+            this._evtDismissProposal(e)
+        );
+
+        // saving may drop proposals that were applied as tags
+        this._post.addEventListener("change", (e) =>
+            this._tagControl.setProposedTags(this._post.proposedTags)
+        );
+
         if (this._noteTextareaNode) {
             this._noteTextareaNode.addEventListener("change", (e) =>
                 this._evtNoteTextChangeRequest(e)
@@ -279,6 +290,15 @@ class PostEditSidebarControl extends events.EventTarget {
         this._notesExpander.title = `Notes (${this._post.notes.length})`;
         this._tagsExpander.title = `Tags (${this._post.tags.length})`;
         this._poolsExpander.title = `Pools (${this._post.pools.length})`;
+    }
+
+    _evtDismissProposal(e) {
+        const tag = e.detail.tag;
+        this.clearMessages();
+        this._post.removeProposedTags(tag.names).then(
+            () => this._tagControl.removeProposedTag(tag),
+            (error) => this.showError(error.message)
+        );
     }
 
     _evtPostContentChange(e) {

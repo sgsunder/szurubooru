@@ -55,9 +55,7 @@ def _lower_list(names: List[str]) -> List[str]:
     return [name.lower() for name in names]
 
 
-def _check_name_intersection(
-    names1: List[str], names2: List[str], case_sensitive: bool
-) -> bool:
+def _check_name_intersection(names1: List[str], names2: List[str], case_sensitive: bool) -> bool:
     if not case_sensitive:
         names1 = _lower_list(names1)
         names2 = _lower_list(names2)
@@ -124,21 +122,13 @@ class TagSerializer(serialization.BaseSerializer):
         return self.tag.post_count
 
     def serialize_suggestions(self) -> Any:
-        return [
-            serialize_relation(relation)
-            for relation in sort_tags(self.tag.suggestions)
-        ]
+        return [serialize_relation(relation) for relation in sort_tags(self.tag.suggestions)]
 
     def serialize_implications(self) -> Any:
-        return [
-            serialize_relation(relation)
-            for relation in sort_tags(self.tag.implications)
-        ]
+        return [serialize_relation(relation) for relation in sort_tags(self.tag.implications)]
 
 
-def serialize_tag(
-    tag: model.Tag, options: List[str] = []
-) -> Optional[rest.Response]:
+def serialize_tag(tag: model.Tag, options: List[str] = []) -> Optional[rest.Response]:
     if not tag:
         return None
     return TagSerializer(tag).serialize(options)
@@ -167,14 +157,14 @@ def get_tags_by_names(names: List[str]) -> List[model.Tag]:
     return (
         db.session.query(model.Tag)
         .join(model.TagName)
-        .filter(
-            sa.sql.or_(
-                sa.func.lower(model.TagName.name) == name.lower()
-                for name in names
-            )
-        )
+        .filter(sa.sql.or_(sa.func.lower(model.TagName.name) == name.lower() for name in names))
         .all()
     )
+
+
+def verify_tag_names(names: List[str]) -> None:
+    for name in names:
+        _verify_name_validity(name)
 
 
 def get_or_create_tags_by_names(
@@ -187,9 +177,7 @@ def get_or_create_tags_by_names(
     for name in names:
         found = False
         for existing_tag in existing_tags:
-            if _check_name_intersection(
-                _get_names(existing_tag), [name], False
-            ):
+            if _check_name_intersection(_get_names(existing_tag), [name], False):
                 found = True
                 break
         if not found:
@@ -247,20 +235,14 @@ def merge_tags(source_tag: model.Tag, target_tag: model.Tag) -> None:
     def merge_posts(source_tag_id: int, target_tag_id: int) -> None:
         alias1 = model.PostTag
         alias2 = sa.orm.aliased(model.PostTag)
-        update_stmt = sa.sql.expression.update(alias1).where(
-            alias1.tag_id == source_tag_id
-        )
+        update_stmt = sa.sql.expression.update(alias1).where(alias1.tag_id == source_tag_id)
         update_stmt = update_stmt.where(
-            ~sa.exists()
-            .where(alias1.post_id == alias2.post_id)
-            .where(alias2.tag_id == target_tag_id)
+            ~sa.exists().where(alias1.post_id == alias2.post_id).where(alias2.tag_id == target_tag_id)
         )
         update_stmt = update_stmt.values(tag_id=target_tag_id)
         db.session.execute(update_stmt)
 
-    def merge_relations(
-        table: model.Base, source_tag_id: int, target_tag_id: int
-    ) -> None:
+    def merge_relations(table: model.Base, source_tag_id: int, target_tag_id: int) -> None:
         alias1 = table
         alias2 = sa.orm.aliased(table)
         update_stmt = (
@@ -338,9 +320,7 @@ def update_tag_names(tag: model.Tag, names: List[str]) -> None:
         expr = expr & (model.TagName.tag_id != tag.tag_id)
     existing_tags = db.session.query(model.TagName).filter(expr).all()
     if len(existing_tags):
-        raise TagAlreadyExistsError(
-            "One of names is already used by another tag."
-        )
+        raise TagAlreadyExistsError("One of names is already used by another tag.")
 
     # remove unwanted items
     for tag_name in tag.names[:]:

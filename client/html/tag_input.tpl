@@ -18,4 +18,9 @@
     </div>
 
     <ul class='compact-tags'></ul>
+
+    <div class='proposed-tags'>
+        <p class='header'>Proposed tags</p>
+        <ul></ul>
+    </div>
 </div>

@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 from szurubooru import config, db, errors, model, rest
 from szurubooru.func import (
@@ -193,6 +194,7 @@ class PostSerializer(serialization.BaseSerializer):
             "thumbnailUrl": self.serialize_thumbnail_url,
             "flags": self.serialize_flags,
             "tags": self.serialize_tags,
+            "proposedTags": self.serialize_proposed_tags,
             "relations": self.serialize_relations,
             "user": self.serialize_user,
             "score": self.serialize_score,
@@ -271,6 +273,29 @@ class PostSerializer(serialization.BaseSerializer):
             }
             for tag in tags.sort_tags(self.post.tags)
         ]
+
+    def serialize_proposed_tags(self) -> Any:
+        """
+        Proposals are stored as plain names. Ones that match an existing
+        tag (by any alias) are reported as that tag; the rest have no
+        category yet.
+        """
+        names = self.post.proposed_tags
+        existing = {
+            name.name.lower(): tag
+            for tag in tags.get_tags_by_names(names)
+            for name in tag.names
+        }
+        ret = {}
+        for name in names:
+            tag = existing.get(name.lower())
+            item = {
+                "names": [n.name for n in tag.names] if tag else [name],
+                "category": tag.category.name if tag else None,
+                "usages": tag.post_count if tag else 0,
+            }
+            ret.setdefault(item["names"][0].lower(), item)
+        return list(ret.values())
 
     def serialize_relations(self) -> Any:
         return sorted(
@@ -838,7 +863,80 @@ def update_post_tags(
     assert post
     existing_tags, new_tags = tags.get_or_create_tags_by_names(tag_names)
     post.tags = existing_tags + new_tags
+    if post.post_id:  # new posts have no proposals yet
+        kept = set(_without_post_tags(post, post.proposed_tags))
+        post.proposed_tag_rows = [
+            row for row in post.proposed_tag_rows if row.name in kept
+        ]
     return new_tags
+
+
+def _without_post_tags(post: model.Post, tag_names: List[str]) -> List[str]:
+    applied = {name.name.lower() for tag in post.tags for name in tag.names}
+    return [name for name in tag_names if name.lower() not in applied]
+
+
+def _insert_proposed_tags(
+    post: model.Post, tag_names: List[str], first_order: int
+) -> None:
+    tag_names = _without_post_tags(post, tag_names)
+    if tag_names:
+        # skips names that are already proposed, even by a concurrent request
+        db.session.execute(
+            postgresql.insert(model.PostProposedTag.__table__)
+            .values(
+                [
+                    {"post_id": post.post_id, "name": name, "ord": order}
+                    for order, name in enumerate(tag_names, first_order)
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+    db.session.expire(post, ["proposed_tag_rows"])
+
+
+def _clean_proposed_tag_names(tag_names: List[str]) -> List[str]:
+    tag_names = util.icase_unique([name for name in tag_names if name])
+    tags.verify_tag_names(tag_names)
+    return tag_names
+
+
+def set_post_proposed_tags(post: model.Post, tag_names: List[str]) -> None:
+    assert post
+    tag_names = _clean_proposed_tag_names(tag_names)
+    db.session.execute(
+        sa.delete(model.PostProposedTag).where(
+            model.PostProposedTag.post_id == post.post_id
+        )
+    )
+    _insert_proposed_tags(post, tag_names, 0)
+
+
+def add_post_proposed_tags(post: model.Post, tag_names: List[str]) -> None:
+    assert post
+    tag_names = _clean_proposed_tag_names(tag_names)
+    last_order = (
+        db.session.query(sa.func.max(model.PostProposedTag.order))
+        .filter(model.PostProposedTag.post_id == post.post_id)
+        .scalar()
+    )
+    first_order = 0 if last_order is None else last_order + 1
+    _insert_proposed_tags(post, tag_names, first_order)
+
+
+def remove_post_proposed_tags(post: model.Post, tag_names: List[str]) -> None:
+    assert post
+    removed = {name.lower() for name in tag_names}
+    # a proposal may be stored under any alias of the tag being removed
+    for tag in tags.get_tags_by_names(tag_names):
+        removed.update(name.name.lower() for name in tag.names)
+    db.session.execute(
+        sa.delete(model.PostProposedTag)
+        .where(model.PostProposedTag.post_id == post.post_id)
+        .where(sa.func.lower(model.PostProposedTag.name).in_(removed))
+        .execution_options(synchronize_session="fetch")
+    )
+    db.session.expire(post, ["proposed_tag_rows"])
 
 
 def update_post_relations(post: model.Post, new_post_ids: List[int]) -> None:
@@ -1046,6 +1144,12 @@ def merge_posts(
         update_post_source(target_post, "\n".join(lines))
 
     merge_sources()
+
+    # tags were moved with bulk statements, so reload them before filtering
+    db.session.expire(target_post, ["tags"])
+    set_post_proposed_tags(
+        target_post, target_post.proposed_tags + source_post.proposed_tags
+    )
 
     def transfer_flags(source_post_id: int, target_post_id: int) -> None:
         target = get_post_by_id(target_post_id)
