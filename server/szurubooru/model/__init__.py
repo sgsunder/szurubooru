@@ -8,6 +8,7 @@ from szurubooru.model.post import (
     PostFavorite,
     PostFeature,
     PostNote,
+    PostOldContent,
     PostRelation,
     PostScore,
     PostSignature,
