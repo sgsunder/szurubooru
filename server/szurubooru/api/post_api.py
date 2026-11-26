@@ -6,6 +6,7 @@ from szurubooru.func import (
     auth,
     favorites,
     mime,
+    net,
     posts,
     scores,
     serialization,
@@ -16,6 +17,14 @@ from szurubooru.func import (
 
 _search_executor_config = search.configs.PostSearchConfig()
 _search_executor = search.Executor(_search_executor_config)
+
+
+def _remove_excluded_sources(source: str) -> str:
+    return "\n".join(
+        line
+        for line in source.split("\n")
+        if not net.is_source_excluded(line.strip())
+    )
 
 
 def _get_post_id(params: Dict[str, str]) -> int:
@@ -70,6 +79,7 @@ def create_post(
     source = ctx.get_param_as_string("source", default="")
     if ctx.has_param("contentUrl") and not source:
         source = ctx.get_param_as_string("contentUrl", default="")
+    source = _remove_excluded_sources(source)
     relations = ctx.get_param_as_int_list("relations", default=[])
     notes = ctx.get_param_as_list("notes", default=[])
     flags = ctx.get_param_as_string_list(
@@ -148,9 +158,14 @@ def update_post(ctx: rest.Context, params: Dict[str, str]) -> rest.Response:
         posts.update_post_safety(post, ctx.get_param_as_string("safety"))
     if ctx.has_param("source"):
         auth.verify_privilege(ctx.user, "posts:edit:source")
-        posts.update_post_source(post, ctx.get_param_as_string("source"))
+        posts.update_post_source(
+            post,
+            _remove_excluded_sources(ctx.get_param_as_string("source")),
+        )
     elif ctx.has_param("contentUrl"):
-        posts.update_post_source(post, ctx.get_param_as_string("contentUrl"))
+        content_url = ctx.get_param_as_string("contentUrl")
+        if not net.is_source_excluded(content_url.strip()):
+            posts.update_post_source(post, content_url)
     if ctx.has_param("relations"):
         auth.verify_privilege(ctx.user, "posts:edit:relations")
         posts.update_post_relations(
