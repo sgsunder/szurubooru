@@ -63,7 +63,7 @@ def _env_config() -> Dict:
         missing = [key for key, present in postgres_present.items() if not present]
         if missing and "TEST_ENVIRONMENT" not in os.environ:
             raise errors.ConfigError(f'Environment variable "{missing[0]}" not set')
-        val["database"] = "postgresql://%(user)s:%(pass)s@%(host)s:%(port)d/%(db)s" % {
+        val["database"] = "postgresql+psycopg2://%(user)s:%(pass)s@%(host)s:%(port)d/%(db)s" % {
             "user": os.getenv("POSTGRES_USER"),
             "pass": (
                 _read_secret("POSTGRES_PASSWORD") if postgres_present["POSTGRES_PASSWORD"] else None
