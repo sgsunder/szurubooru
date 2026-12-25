@@ -604,13 +604,13 @@ def purge_post_signature(post: model.Post) -> None:
 
 def generate_post_signature(post: model.Post, content: bytes) -> None:
     try:
-        unpacked_signature = image_hash.generate_signature(content)
-        packed_signature = image_hash.pack_signature(unpacked_signature)
-        words = image_hash.generate_words(unpacked_signature)
-
+        grid = image_hash.generate_grid(content)
+        hashes = image_hash.generate_hashes(content)
         db.session.add(
             model.PostSignature(
-                post=post, signature=packed_signature, words=words
+                post=post,
+                signature=image_hash.pack_grid(grid),
+                hashes=image_hash.pack_hashes(hashes),
             )
         )
     except errors.ProcessingError:
@@ -766,8 +766,8 @@ def update_post_content(post: model.Post, content: Optional[bytes]) -> None:
             setattr(post, "__old_token", old_token)
     post.content_token = generate_content_token()
 
+    purge_post_signature(post)
     if update_signature:
-        purge_post_signature(post)
         generate_post_signature(post, content)
 
     purge_post_video_fingerprint(post)
@@ -1070,46 +1070,36 @@ def search_by_image_exact(image_content: bytes) -> Optional[model.Post]:
 
 
 def search_by_image(image_content: bytes) -> List[Tuple[float, model.Post]]:
-    query_signature = image_hash.generate_signature(image_content)
-    query_words = image_hash.generate_words(query_signature)
-
-    """
-    The unnest function is used here to expand one row containing the 'words'
-    array into multiple rows each containing a singular word.
-
-    Documentation of the unnest function can be found here:
-    https://www.postgresql.org/docs/9.2/functions-array.html
-    """
-
-    dbquery = """
-    SELECT s.post_id, s.signature, count(a.query) AS score
-    FROM post_signature AS s, unnest(s.words, :q) AS a(word, query)
-    WHERE a.word = a.query
-    GROUP BY s.post_id
-    ORDER BY score DESC LIMIT 100;
-    """
-
-    candidates = db.session.execute(sa.text(dbquery), {"q": query_words})
-    data = tuple(
-        zip(
-            *[
-                (post_id, image_hash.unpack_signature(packedsig))
-                for post_id, packedsig, score in candidates
-            ]
+    query_grid = image_hash.generate_grid(image_content)
+    query_hashes = image_hash.generate_hashes(image_content)
+    candidates = db.session.query(
+        model.PostSignature.post_id, model.PostSignature.hashes
+    ).all()
+    if not candidates:
+        return []
+    distances = image_hash.hash_distances(
+        [image_hash.unpack_hashes(c.hashes) for c in candidates],
+        query_hashes,
+    )
+    close = {
+        candidate.post_id: float(distance)
+        for candidate, distance in zip(candidates, distances)
+        if distance <= image_hash.BORDERLINE_CUTOFF
+    }
+    grids = db.session.query(
+        model.PostSignature.post_id, model.PostSignature.signature
+    ).filter(model.PostSignature.post_id.in_(close))
+    matches = sorted(
+        (close[post_id], post_id)
+        for post_id, grid in grids
+        if image_hash.is_match(
+            close[post_id], image_hash.unpack_grid(grid), query_grid
         )
     )
-    if data:
-        candidate_post_ids, sigarray = data
-        distances = image_hash.normalized_distance(sigarray, query_signature)
-        return [
-            (distance, try_get_post_by_id(candidate_post_id))
-            for candidate_post_id, distance in zip(
-                candidate_post_ids, distances
-            )
-            if distance < image_hash.DISTANCE_CUTOFF
-        ]
-    else:
-        return []
+    return [
+        (distance, try_get_post_by_id(post_id))
+        for distance, post_id in matches[:100]
+    ]
 
 
 def search_by_video(video_content: bytes) -> List[Tuple[float, model.Post]]:

@@ -190,15 +190,7 @@ class PostSignature(Base):
         index=True,
     )
     signature = sa.Column("signature", sa.LargeBinary, nullable=False)
-    words = sa.Column(
-        "words",
-        # ARRAY has no SQLite equivalent
-        sa.dialects.postgresql.ARRAY(sa.Integer, dimensions=1).with_variant(
-            sa.PickleType(), "sqlite"
-        ),
-        nullable=False,
-        index=True,
-    )
+    hashes = sa.Column("hashes", sa.LargeBinary, nullable=False)
 
     post = sa.orm.relationship("Post", back_populates="signature")
 

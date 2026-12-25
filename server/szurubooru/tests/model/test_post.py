@@ -86,7 +86,7 @@ def test_cascade_deletions(
     signature = model.PostSignature()
     signature.post = post
     signature.signature = b"testvalue"
-    signature.words = list(range(50))
+    signature.hashes = b"testvalue"
     db.session.add_all([score, favorite, feature, note, signature])
     db.session.flush()
 

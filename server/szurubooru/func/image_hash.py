@@ -1,14 +1,13 @@
 import logging
 import math
-from datetime import datetime
 from io import BytesIO
-from typing import Any, Callable, List, Optional, Set, Tuple
+from typing import Any, List, Optional, Tuple
 
 from pillow_heif import register_heif_opener
 import numpy as np
 from PIL import Image, features
 
-from szurubooru import config, errors
+from szurubooru import errors
 
 register_heif_opener()
 if not features.check("avif"):
@@ -24,12 +23,9 @@ logger = logging.getLogger(__name__)
 LOWER_PERCENTILE = 5
 UPPER_PERCENTILE = 95
 IDENTICAL_TOLERANCE = 2 / 255.0
-DISTANCE_CUTOFF = 0.45
 N_LEVELS = 2
 N = 9
 P = None
-SAMPLE_WORDS = 16
-MAX_WORDS = 63
 SIG_CHUNK_BITS = 32
 
 SIG_NUMS = 8 * N * N
@@ -204,32 +200,7 @@ def _compute_differentials(grey_level_matrix: NpMatrix) -> NpMatrix:
     )
 
 
-def _words_to_int(word_array: NpMatrix) -> List[int]:
-    width = word_array.shape[1]
-    coding_vector = 3 ** np.arange(width)
-    return np.dot(word_array + 1, coding_vector).astype(int).tolist()
-
-
-def _get_words(array: NpMatrix, k: int, n: int) -> NpMatrix:
-    word_positions = np.linspace(0, array.shape[0], n, endpoint=False).astype(
-        "int"
-    )
-    assert k <= array.shape[0]
-    assert word_positions.shape[0] <= array.shape[0]
-    words = np.zeros((n, k)).astype("int8")
-    for i, pos in enumerate(word_positions):
-        if pos + k <= array.shape[0]:
-            words[i] = array[pos : pos + k]
-        else:
-            temp = array[pos:].copy()
-            temp.resize(k, refcheck=False)
-            words[i] = temp
-    words[words > 0] = 1
-    words[words < 0] = -1
-    return words
-
-
-def generate_signature(content: bytes) -> NpMatrix:
+def generate_grid(content: bytes) -> NpMatrix:
     im_array = _preprocess_image(content)
     image_limits = _crop_image(
         im_array,
@@ -247,11 +218,7 @@ def generate_signature(content: bytes) -> NpMatrix:
     return np.ravel(diff_matrix).astype("int8")
 
 
-def generate_words(signature: NpMatrix) -> List[int]:
-    return _words_to_int(_get_words(signature, k=SAMPLE_WORDS, n=MAX_WORDS))
-
-
-def normalized_distance(
+def grid_distances(
     target_array: Any, vec: NpMatrix, nan_value: float = 1.0
 ) -> List[float]:
     target_array = np.array(target_array).astype(int)
@@ -264,7 +231,7 @@ def normalized_distance(
     return finvec
 
 
-def pack_signature(signature: NpMatrix) -> bytes:
+def pack_grid(signature: NpMatrix) -> bytes:
     """
     Serializes the signature vector for efficient storage in a database.
 
@@ -292,11 +259,11 @@ def pack_signature(signature: NpMatrix) -> bytes:
     )
 
 
-def unpack_signature(packed: bytes) -> NpMatrix:
+def unpack_grid(packed: bytes) -> NpMatrix:
     """
     Deserializes the signature vector once recieved from the database.
 
-    Functions as an inverse transformation of pack_signature()
+    Functions as an inverse transformation of pack_grid()
     """
     return np.ravel(
         np.array(
@@ -311,3 +278,131 @@ def unpack_signature(packed: bytes) -> NpMatrix:
             ]
         ).astype("int8")
     )
+
+
+# Perceptual image signature: a 256-bit DCT hash of the whole picture, plus
+# one for each of a few cropped views of it so that cropped or bordered copies
+# still line up. Images are compared by hamming distance, as a fraction of the
+# hash length: copies score near 0, unrelated images near 0.5.
+#
+# Weaker hash matches get a second opinion from the grid signature above,
+# which looks at different features of the picture.
+
+SIZE = 64
+LOW = 16
+HASH_BYTES = LOW * LOW // 8
+# the DC coefficient only encodes overall brightness, so it is left out
+HASH_BITS = LOW * LOW - 1
+# fractions removed from the (left, top, right, bottom) edges
+VIEWS = (
+    (0.00, 0.00, 0.00, 0.00),  # the whole image must come first
+    (0.04, 0.04, 0.04, 0.04),
+    (0.08, 0.08, 0.08, 0.08),
+    (0.00, 0.00, 0.00, 0.10),
+    (0.00, 0.10, 0.00, 0.00),
+)
+# hashes up to this distance match on their own
+CERTAIN_CUTOFF = 0.24
+# hashes up to this distance match unless the grid signatures strongly
+# disagree, as happens when one cropped view matches by chance
+DISTANCE_CUTOFF = 0.28
+GRID_VETO = 0.64
+# hashes up to this distance match only if the grid signatures are close
+BORDERLINE_CUTOFF = 0.34
+GRID_CUTOFF = 0.43
+# rows/columns with a lower standard deviation are part of a uniform border
+BORDER_TOLERANCE = 3.0
+
+
+def _dct_matrix(n: int) -> np.ndarray:
+    k = np.arange(n)[:, None]
+    i = np.arange(n)[None, :]
+    return np.cos(np.pi * (2 * i + 1) * k / (2 * n))
+
+
+DCT = _dct_matrix(SIZE)
+
+
+def _trim_borders(image: Image.Image) -> Image.Image:
+    pixels = np.asarray(image, dtype=np.int16)
+    rows = np.where(pixels.std(axis=1) > BORDER_TOLERANCE)[0]
+    columns = np.where(pixels.std(axis=0) > BORDER_TOLERANCE)[0]
+    if len(rows) < LOW or len(columns) < LOW:
+        return image
+    return image.crop((columns[0], rows[0], columns[-1] + 1, rows[-1] + 1))
+
+
+def _phash(image: Image.Image) -> np.ndarray:
+    pixels = np.asarray(
+        image.resize((SIZE, SIZE), Image.Resampling.LANCZOS), dtype=np.float64
+    )
+    coeffs = (DCT @ pixels @ DCT.T)[:LOW, :LOW].ravel()[1:]
+    # rounding keeps float noise from giving flat images a random hash
+    coeffs = coeffs.round(6)
+    return np.packbits(coeffs > np.median(coeffs))
+
+
+def generate_hashes(content: bytes) -> np.ndarray:
+    """
+    Return a (len(VIEWS) + 1, HASH_BYTES) array of uint8: one hash per view,
+    then one with uniform borders trimmed off. The latter is an extra view
+    rather than a preprocessing step because plain backgrounds look like
+    borders, and may get trimmed differently in two copies of one picture.
+    """
+    image = Image.fromarray(_preprocess_image(content))
+    width, height = image.size
+    return np.array(
+        [
+            _phash(
+                image.crop(
+                    (
+                        int(width * left),
+                        int(height * top),
+                        width - int(width * right),
+                        height - int(height * bottom),
+                    )
+                )
+            )
+            for left, top, right, bottom in VIEWS
+        ]
+        + [_phash(_trim_borders(image))]
+    )
+
+
+def pack_hashes(hashes: np.ndarray) -> bytes:
+    return hashes.tobytes()
+
+
+def unpack_hashes(packed: bytes) -> np.ndarray:
+    return np.frombuffer(packed, dtype=np.uint8).reshape(-1, HASH_BYTES)
+
+
+def hash_distances(candidates: np.ndarray, query: np.ndarray) -> np.ndarray:
+    """
+    Distance of each candidate's hashes to the query's: the closest match of
+    either image's views against the other's whole picture. Flat images have
+    nothing to compare, so they are maximally distant from everything.
+    """
+    candidates = np.asarray(candidates)
+
+    def count(bits: np.ndarray) -> np.ndarray:
+        return np.bitwise_count(bits).sum(axis=-1, dtype=np.int32)
+
+    result = np.minimum(
+        count(candidates ^ query[0]).min(axis=1),
+        count(candidates[:, :1] ^ query).min(axis=1),
+    ) / float(HASH_BITS)
+    flat = (count(candidates[:, 0]) == 0) | (count(query[0]) == 0)
+    result[flat] = 1.0
+    return result
+
+
+def is_match(
+    hash_distance: float, grid: NpMatrix, query_grid: NpMatrix
+) -> bool:
+    if hash_distance <= CERTAIN_CUTOFF:
+        return True
+    if hash_distance > BORDERLINE_CUTOFF:
+        return False
+    limit = GRID_VETO if hash_distance <= DISTANCE_CUTOFF else GRID_CUTOFF
+    return bool(grid_distances([grid], query_grid)[0] <= limit)

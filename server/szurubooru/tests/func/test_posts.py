@@ -534,6 +534,28 @@ def test_update_post_content_for_new_post(
             assert db.session.query(model.PostSignature).count() == 0
 
 
+def test_update_post_content_to_video_purges_signature(
+    tmpdir, config_injector, post_factory, read_asset
+):
+    config_injector(
+        {
+            "data_dir": str(tmpdir.mkdir("data")),
+            "thumbnails": {"post_width": 300, "post_height": 300},
+            "secret": "test",
+            "allow_broken_uploads": False,
+        }
+    )
+    post = post_factory(id=1)
+    db.session.add(post)
+    posts.update_post_content(post, read_asset("png.png"))
+    db.session.flush()
+    assert db.session.query(model.PostSignature).count() == 1
+
+    posts.update_post_content(post, read_asset("mp4.mp4"))
+    db.session.flush()
+    assert db.session.query(model.PostSignature).count() == 0
+
+
 def test_update_post_content_to_existing_content(
     tmpdir, config_injector, post_factory, read_asset
 ):
@@ -1223,9 +1245,7 @@ def test_merge_posts_replaces_content(
     assert not os.path.exists(target_path2)
 
 
-def test_search_by_image(
-    post_factory, config_injector, read_asset, postgres_session
-):
+def test_search_by_image(post_factory, config_injector, read_asset):
     config_injector({"allow_broken_uploads": False})
     post = post_factory()
     posts.generate_post_signature(post, read_asset("jpeg.jpg"))
@@ -1234,7 +1254,7 @@ def test_search_by_image(
     result1 = posts.search_by_image(read_asset("jpeg-similar.jpg"))
     assert len(result1) == 1
     result1_distance, result1_post = result1[0]
-    assert abs(result1_distance - 0.19713075553164386) < 1e-8
+    assert result1_distance < 0.1
     assert result1_post.post_id == post.post_id
 
     result2 = posts.search_by_image(read_asset("png.png"))
