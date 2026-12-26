@@ -12,6 +12,7 @@ def test_retrieving_from_cache():
         "szurubooru.func.cache.get"
     ):
         cache.has.side_effect = lambda *args: True
+        cache.get.side_effect = lambda *args: (0, [])
         executor = search.Executor(config)
         executor.execute("test:whatever", 1, 10)
         assert cache.get.called

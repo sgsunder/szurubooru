@@ -95,7 +95,13 @@ class Executor:
 
         key = (id(self.config), hash(search_query), offset, limit)
         if cache.has(key):
-            return cache.get(key)
+            count, entities = cache.get(key)
+            # They were loaded by an earlier request, whose session is closed.
+            # Attach copies to this one, so that whatever wasn't loaded back
+            # then can still be loaded now.
+            return count, [
+                db.session.merge(entity, load=False) for entity in entities
+            ]
 
         filter_query = self.config.create_filter_query(disable_eager_loads)
         filter_query = filter_query.options(sa.orm.lazyload("*"))
