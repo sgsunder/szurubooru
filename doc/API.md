@@ -2561,6 +2561,7 @@ One file together with its metadata posted to the site.
     "lastEditTime":       <last-edit-time>,
     "safety":             <safety>,
     "source":             <source>,
+    "sourceDetailed":     <source-detailed>,
     "type":               <type>,
     "checksum":           <checksum>,
     "checksumMD5":        <checksum-MD5>,
@@ -2617,6 +2618,28 @@ One file together with its metadata posted to the site.
     - `"unsafe"`
 
 - `<source>`: where the post was grabbed form, supplied by the user.
+- `<source-detailed>`: one entry per line of `<source>`, in the same order;
+  empty if there is no source. Read-only: to change it, change `source`. Each
+  entry looks like this:
+
+    ```json5
+    {
+        "url":         <url>,          // the source line
+        "provider":    <provider>,     // "twitter", "bluesky", "pixiv", "patreon" or null
+        "status":      <status>,       // null if the URL is not supported
+        "title":       <title>,        // pixiv and patreon only, else null
+        "description": <description>,  // plain text, may be null
+        "publishedTime": <published-time>,  // of the linked post, may be null
+        "scrapedTime": <scraped-time>  // may be null
+    }
+    ```
+
+    The text is scraped in the background, so a newly added URL is `pending`
+    for a while. Other statuses are `done`, `unavailable` (the post is deleted,
+    private or shows nothing to visitors; a paywalled Patreon post with a
+    public title or teaser is `done`) and `failed` (gave up after repeated errors).
+    Tweets are fetched through FxTwitter or vxTwitter, with Twitter's embed API
+    as a last resort, which truncates long tweets.
 - `<type>`: the type of the post.
 
     Available values:

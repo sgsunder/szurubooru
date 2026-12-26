@@ -10,9 +10,10 @@ from datetime import datetime, timedelta, timezone
 from getpass import getpass
 from sys import stderr
 
-from szurubooru import db, errors, model
+from szurubooru import config, db, errors, model
 from szurubooru.func import files, images
 from szurubooru.func import posts as postfuncs
+from szurubooru.func import source_scraper
 from szurubooru.func import users as userfuncs
 
 
@@ -75,6 +76,52 @@ def clean_old_content(days: int, dry_run: bool) -> None:
     )
 
 
+def retry_source_scraping() -> None:
+    count = source_scraper.retry_failed()
+    db.get_session().commit()
+    print("Requeued %d source URL(s)" % count)
+
+
+def source_scraping_status() -> None:
+    progress = source_scraper.get_progress()
+    if not progress:
+        print("No source URLs are queued or scraped")
+        return
+
+    row = "%-9s %8s %8s %12s %7s %9s  %-20s %s"
+    print(
+        row
+        % (
+            "site",
+            "pending",
+            "done",
+            "unavailable",
+            "failed",
+            "retrying",
+            "last scraped (UTC)",
+            "time left",
+        )
+    )
+    for item in progress:
+        last = item["lastScrapedTime"]
+        minutes = int(-(-item["secondsLeft"] // 60))
+        print(
+            row
+            % (
+                item["provider"],
+                item["pending"],
+                item["done"],
+                item["unavailable"],
+                item["failed"],
+                item["retrying"],
+                last.strftime("%Y-%m-%d %H:%M:%S") if last else "never",
+                "at least %dh %02dm" % divmod(minutes, 60) if minutes else "-",
+            )
+        )
+    if not config.config["source_scraping"]["enabled"]:
+        print("Scraping is disabled in the configuration")
+
+
 def regenerate_thumbnails() -> None:
     for post in db.session.query(model.Post).all():
         print("Generating tumbnail for post %d ..." % post.post_id, end="\r")
@@ -119,6 +166,16 @@ def main() -> None:
         help="regenerate the thumbnails for posts if the "
         "thumbnail files are missing",
     )
+    parser.add_argument(
+        "--retry-source-scraping",
+        action="store_true",
+        help="scrape failed and unavailable source URLs again",
+    )
+    parser.add_argument(
+        "--source-scraping-status",
+        action="store_true",
+        help="show the progress of source URL scraping",
+    )
     command = parser_top.parse_args()
 
     try:
@@ -130,6 +187,10 @@ def main() -> None:
             clean_old_content(command.clean_old_content, command.dry_run)
         elif command.regenerate_thumbnails:
             regenerate_thumbnails()
+        elif command.retry_source_scraping:
+            retry_source_scraping()
+        elif command.source_scraping_status:
+            source_scraping_status()
     except errors.BaseError as e:
         print(e, file=stderr)
 

@@ -19,6 +19,7 @@ from szurubooru.func import (
     scores,
     serialization,
     snapshots,
+    source_scraper,
     tags,
     users,
     util,
@@ -183,6 +184,7 @@ class PostSerializer(serialization.BaseSerializer):
             "lastEditTime": self.serialize_last_edit_time,
             "safety": self.serialize_safety,
             "source": self.serialize_source,
+            "sourceDetailed": self.serialize_source_detailed,
             "type": self.serialize_type,
             "mimeType": self.serialize_mime,
             "checksum": self.serialize_checksum,
@@ -233,6 +235,9 @@ class PostSerializer(serialization.BaseSerializer):
 
     def serialize_source(self) -> Any:
         return self.post.source
+
+    def serialize_source_detailed(self) -> Any:
+        return source_scraper.get_details(self.post.source)
 
     def serialize_type(self) -> Any:
         return TYPE_MAP[self.post.type]
@@ -484,6 +489,7 @@ def update_post_source(post: model.Post, source: Optional[str]) -> None:
     if util.value_exceeds_column_size(source, model.Post.source):
         raise InvalidPostSourceError("Source is too long.")
     post.source = source or None
+    source_scraper.enqueue([source])
 
 
 @sa.event.listens_for(model.Post, "after_insert")

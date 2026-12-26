@@ -9,6 +9,7 @@ const sectionTemplates = {
     keyboard: views.getTemplate("help-keyboard"),
     search: views.getTemplate("help-search"),
     comments: views.getTemplate("help-comments"),
+    sources: views.getTemplate("help-sources"),
     tos: views.getTemplate("help-tos"),
 };
 const subsectionTemplates = {

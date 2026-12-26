@@ -27,6 +27,26 @@ max_dl_filesize: 2.0E+9 # maximum filesize limit in bytes
 # source when the post is created/updated from a download URL
 download_source_exclude_patterns: []
 
+# scrape the text of posts behind source URLs (twitter, bluesky, pixiv,
+# patreon) in the background; it's exposed as a post's "sourceDetailed"
+source_scraping:
+    enabled: yes
+    # minimum number of seconds between two requests to the same site
+    intervals:
+        twitter: 5
+        bluesky: 5
+        pixiv: 20
+        patreon: 60
+    user_agent: # defaults to user_agent above
+    # where to get tweets from, in the order tried. fxtwitter and vxtwitter are
+    # third party services, which see the ID of every tweet asked for;
+    # "official" is twitter's embed API, which truncates long tweets and
+    # refuses age restricted ones
+    twitter_sources:
+        - fxtwitter
+        - vxtwitter
+        - official
+
 # automatically convert animated GIF uploads to video formats
 convert:
    gif:

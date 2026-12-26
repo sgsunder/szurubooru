@@ -325,3 +325,16 @@ a .access-key
 [data-pseudo-content]:before {
     content: attr(data-pseudo-content)
 }
+
+/* dot showing how scraping a source URL went */
+.source-status
+    display: inline-block
+    width: 0.5em
+    height: 0.5em
+    margin-right: 0.4em
+    border-radius: 50%
+    vertical-align: middle
+
+for state in unsupported pending failed unavailable done
+    .source-status-{state}
+        background-color: lookup('$source-status-' + state)

@@ -46,13 +46,25 @@
             <a href class='fit-both'>both</a>
         </section>
 
-        <% if (ctx.post.source) { %>
+        <% if (ctx.post.sourceDetailed.length) { %>
             <section class='source'>
                 <i class='fa fa-book'></i>
-                <% for (let i = 0; i < ctx.post.sourceSplit.length; i++) { %>
-                    <% if (i != 0) { %>&middot;<% } %>
-                    <a href='<%- ctx.post.sourceSplit[i] %>' title='<%- ctx.post.sourceSplit[i] %>'><%- ctx.extractRootDomain(ctx.post.sourceSplit[i]) %></a>
-                <% } %>
+                <ul>
+                    <% for (let source of ctx.post.sourceDetailed) { %>
+                        <%
+                            const [state, label] = {
+                                pending: ['pending', 'Scrape pending'],
+                                done: ['done', 'Scraped'],
+                                failed: ['failed', 'Scrape failed'],
+                                unavailable: ['unavailable', 'Post unavailable for scraping'],
+                            }[source.status] || ['unsupported', 'Scraping not supported'];
+                        %>
+                        <li>
+                            <span class='source-status source-status-<%- state %>' title='<%- label %>' role='img' aria-label='<%- label %>'></span>
+                            <a href='<%- source.url %>' title='<%- source.url %>'><%- ctx.extractRootDomain(source.url) %></a>
+                        </li>
+                    <% } %>
+                </ul>
             </section>
         <% } %>
 

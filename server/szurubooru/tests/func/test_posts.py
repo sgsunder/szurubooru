@@ -236,6 +236,17 @@ def test_serialize_post(
             "lastEditTime": datetime(1998, 1, 1),
             "safety": "safe",
             "source": "4gag",
+            "sourceDetailed": [
+                {
+                    "url": "4gag",
+                    "provider": None,
+                    "status": None,
+                    "title": None,
+                    "description": None,
+                    "publishedTime": None,
+                    "scrapedTime": None,
+                }
+            ],
             "type": "image",
             "checksum": "deadbeef",
             "checksumMD5": "deadbeef",

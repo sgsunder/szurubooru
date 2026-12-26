@@ -18,6 +18,7 @@ from szurubooru.model.post import (
     PostVideoFingerprint,
 )
 from szurubooru.model.snapshot import Snapshot
+from szurubooru.model.source import SourceScrape
 from szurubooru.model.tag import Tag, TagImplication, TagName, TagSuggestion
 from szurubooru.model.tag_category import TagCategory
 from szurubooru.model.user import User, UserToken

@@ -78,6 +78,10 @@ class Post extends events.EventTarget {
         return this._source.split("\n");
     }
 
+    get sourceDetailed() {
+        return this._sourceDetailed;
+    }
+
     get canvasWidth() {
         return this._canvasWidth || 800;
     }
@@ -537,6 +541,7 @@ class Post extends events.EventTarget {
             ).href,
             _thumbnailUrl: response.thumbnailUrl,
             _source: response.source,
+            _sourceDetailed: [...(response.sourceDetailed || [])],
             _canvasWidth: response.canvasWidth,
             _canvasHeight: response.canvasHeight,
             _fileSize: response.fileSize,

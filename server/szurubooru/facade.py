@@ -9,6 +9,7 @@ import sqlalchemy as sa
 import sqlalchemy.orm.exc
 
 from szurubooru import api, config, db, errors, middleware, rest
+from szurubooru.func import source_scraper
 from szurubooru.func.file_uploads import purge_old_uploads
 from szurubooru.func.posts import (
     update_all_md5_checksums,
@@ -146,6 +147,9 @@ def create_app() -> Callable[[Any, Any], Any]:
         logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO)
 
     threading.Thread(target=purge_old_uploads_daemon, daemon=True).start()
+
+    if config.config["source_scraping"]["enabled"]:
+        threading.Thread(target=source_scraper.run, daemon=True).start()
 
     for migration in _live_migrations:
         threading.Thread(target=migration, daemon=False).start()
